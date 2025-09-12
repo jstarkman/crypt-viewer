@@ -12,10 +12,22 @@
   "activationEvents": [],
   "main": "./out/extension.js",
   "contributes": {
-    "commands": [
+    "customEditors": [
       {
-        "command": "crypt-viewer.helloWorld",
-        "title": "Hello World"
+        "viewType": "crypt-viewer.list-of-certs",
+        "displayName": "List of certs",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "*.cer"
+          },
+          {
+            "filenamePattern": "*.crt"
+          },
+          {
+            "filenamePattern": "*.pem"
+          }
+        ]
       }
     ]
   },

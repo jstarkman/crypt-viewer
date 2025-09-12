@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+	<title>List of certs</title>
+	<style>
+		table#cert-summaries {
+			width: 100%;
+		}
+	</style>
+</head>
+
+<body>
+	<div id="error" style="display: none;">
+		Failed to parse alleged certificate.
+	</div>
+	<div class="list-of-certs">
+		<table id="cert-summaries">
+			<thead>
+				<tr>
+					<td>Alias</td>
+					<td>Subject</td>
+					<td>Not before</td>
+					<td>Not after</td>
+					<td>SANs</td>
+					<td>Fingerprint (SHA-256)</td>
+					<td>Full</td>
+				</tr>
+			</thead>
+			<tbody></tbody>
+		</table>
+	</div>
+
+	<script>
+		(function () {
+			const vscode = acquireVsCodeApi();
+
+			const tableSummaries = document.querySelector('table#cert-summaries');
+			// const divError = document.querySelector('div#error');
+
+			function updateContent(x509summaries) {
+				// FIXME handle errors, etc.
+				const tbody = tableSummaries.querySelector('tbody');
+				tbody.innerHTML = '';
+				for (const [alias, x509summary] of x509summaries) {
+					const { subject, notBefore, notAfter, sans, fingerprint256 } = x509summary;
+					const tr = document.createElement('tr');
+					function appendTD(innerHTML) {
+						const td = document.createElement('td');
+						td.innerHTML = innerHTML;
+						tr.appendChild(td);
+					}
+					appendTD(alias);
+					appendTD(subject);
+					appendTD(notBefore);
+					appendTD(notAfter);
+					appendTD(sans.join("<br/>"));
+					appendTD(fingerprint256);
+					{
+						const td = document.createElement('td');
+						const b = document.createElement('button');
+						b.className = 'full-view';
+						b.addEventListener('click', () => {
+							vscode.postMessage({ type: 'full-view', alias: alias });
+						});
+						td.appendChild(b);
+						tr.appendChild(td);
+					}
+					tbody.appendChild(tr);
+				}
+			}
+
+			window.addEventListener('message', event => {
+				const message = event.data;
+				switch (message.type) {
+					case 'load':
+						const x509summaries = message.x509summaries;
+						updateContent(x509summaries);
+						// vscode.setState({ x509summaries });
+						return;
+				}
+			});
+			// const state = vscode.getState();
+			// if (state) {
+			// 	updateContent(state.x509summaries);
+			// }
+		}());
+	</script>
+</body>
+
+</html>
