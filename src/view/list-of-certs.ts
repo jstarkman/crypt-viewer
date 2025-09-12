@@ -50,13 +50,45 @@ export class ListOfCertsDocument implements vscode.CustomDocument {
 	) { }
 
 	static async new(uri: vscode.Uri): Promise<ListOfCertsDocument> {
+		// FIXME Handle errors
+		// FIXME Handle other formats
 		const buf = await vscode.workspace.fs.readFile(uri);
-		// FIXME Handle multiple certs, and errors too
-		const x509 = new X509Certificate(buf);
-		const x509s = new Map([['only', x509]]);
-		const summaries = new Map([['only', new CertSummary(x509)]]);
+		const x509s = ListOfCertsDocument.certsFromPEM(buf);
+		const summaries = new Map();
+		for (const [alias, x509] of x509s.entries()) {
+			summaries.set(alias, new CertSummary(x509));
+		}
 		const doc = new ListOfCertsDocument(uri, x509s, summaries);
 		return doc;
+	}
+
+	static certsFromPEM(buf: Uint8Array): Map<string,X509Certificate> {
+		const x509s = new Map();
+		let head = 0;
+		while (head < buf.length) {
+			const i = buf.subarray(head).findIndex(v => v == 0x0A);
+			const line = Buffer.copyBytesFrom(buf, head, i).toString('ascii');
+			if (line.indexOf('-BEGIN CERTIFICATE-') < 0) {
+				head += i + 1;
+				continue;
+			}
+			let tail = head + i + 1;
+			while (tail < buf.length) {
+				const ii = buf.subarray(tail).findIndex(v => v == 0x0A);
+				const line = Buffer.copyBytesFrom(buf, tail, ii).toString('ascii');
+				tail += ii + 1;
+				if (line.indexOf('-END CERTIFICATE-') < 0) {
+					continue;
+				}
+				const x509 = new X509Certificate(buf.subarray(head, tail));
+				// Other formats might have better aliases
+				const alias = 'cert-' + x509s.size;
+				x509s.set(alias, x509);
+				head = tail;
+				break;
+			}
+		}
+		return x509s;
 	}
 
 	dispose(): void {
