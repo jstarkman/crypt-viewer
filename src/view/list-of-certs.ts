@@ -12,7 +12,12 @@ export class ListOfCertsEditorProvider implements vscode.CustomReadonlyEditorPro
 
 	public static register(context: vscode.ExtensionContext): vscode.Disposable {
 		const provider = new ListOfCertsEditorProvider(context);
-		const providerRegistration = vscode.window.registerCustomEditorProvider(ListOfCertsEditorProvider.VIEW_TYPE, provider);
+		const providerRegistration = vscode.window.registerCustomEditorProvider(ListOfCertsEditorProvider.VIEW_TYPE, provider, {
+			supportsMultipleEditorsPerDocument: true,
+			webviewOptions: {
+				enableFindWidget: true,
+			},
+		});
 		return providerRegistration;
 	}
 
