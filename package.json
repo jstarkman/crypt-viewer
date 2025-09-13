@@ -18,15 +18,13 @@
         "displayName": "List of certs",
         "priority": "default",
         "selector": [
-          {
-            "filenamePattern": "*.cer"
-          },
-          {
-            "filenamePattern": "*.crt"
-          },
-          {
-            "filenamePattern": "*.pem"
-          }
+          { "filenamePattern": "*.cer" },
+          { "filenamePattern": "*.crt" },
+          { "filenamePattern": "*.pem" },
+          { "filenamePattern": "**/cacerts" },
+          { "filenamePattern": "*.jks" },
+          { "filenamePattern": "*.keystore" },
+          { "filenamePattern": "*.truststore" }
         ]
       }
     ]

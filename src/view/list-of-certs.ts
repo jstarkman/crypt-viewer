@@ -1,4 +1,5 @@
 import { X509Certificate } from 'crypto';
+import * as child_process from 'child_process';
 import * as vscode from 'vscode';
 
 // https://code.visualstudio.com/api/extension-guides/custom-editors
@@ -50,15 +51,37 @@ export class ListOfCertsEditorProvider implements vscode.CustomReadonlyEditorPro
 export class ListOfCertsDocument implements vscode.CustomDocument {
 	constructor(
 		readonly uri: vscode.Uri,
-		readonly x509s: Map<string,X509Certificate>,
-		readonly summaries: Map<string,CertSummary>,
+		readonly x509s: Map<string, X509Certificate>,
+		readonly summaries: Map<string, CertSummary>,
 	) { }
 
 	static async new(uri: vscode.Uri): Promise<ListOfCertsDocument> {
 		// FIXME Handle errors
-		// FIXME Handle other formats
-		const buf = await vscode.workspace.fs.readFile(uri);
-		const x509s = ListOfCertsDocument.certsFromPEM(buf);
+		let x509s;
+		switch (this.fileExtension(uri.path)) {
+			case 'cer':
+			case 'crt':
+			case 'pem':
+				const pem = await vscode.workspace.fs.readFile(uri);
+				x509s = ListOfCertsDocument.certsFromPEM(pem);
+				break;
+			case 'cacerts':
+			case 'jks':
+			case 'keystore':
+			case 'truststore':
+				const jvmDefaultPassword = 'changeit';
+				const password = (await vscode.window.showInputBox({
+					password: true,
+					placeHolder: jvmDefaultPassword,
+					prompt: "Used for keytool's -storepass argument",
+					title: 'Password for Java keystore at ' + uri.path,
+				})) || jvmDefaultPassword;
+				x509s = await ListOfCertsDocument.certsFromJKS(uri.path, password);
+				break;
+			default:
+				// Should not happen since URIs should match contribution points in package.json
+				throw new Error("Unsupported file extension");
+		}
 		const summaries = new Map();
 		for (const [alias, x509] of x509s.entries()) {
 			summaries.set(alias, new CertSummary(x509));
@@ -67,7 +90,14 @@ export class ListOfCertsDocument implements vscode.CustomDocument {
 		return doc;
 	}
 
-	static certsFromPEM(buf: Uint8Array): Map<string,X509Certificate> {
+	private static fileExtension(path: string): string {
+		const s = path.lastIndexOf('/');
+		const d = path.lastIndexOf('.');
+		// If a file has no extension, then the whole filename *is* the extension.
+		return path.substring(Math.max(s, d) + 1);
+	}
+
+	private static certsFromPEM(buf: Uint8Array): Map<string, X509Certificate> {
 		const x509s = new Map();
 		let head = 0;
 		while (head < buf.length) {
@@ -92,6 +122,43 @@ export class ListOfCertsDocument implements vscode.CustomDocument {
 				head = tail;
 				break;
 			}
+		}
+		return x509s;
+	}
+
+	/**
+	 * JKS == Java KeyStore, such as the JVM's `cacerts` truststore.
+	 * This spawns a process for each cert in the file, so it is very slow.
+	 */
+	private static async certsFromJKS(path: string, password: string): Promise<Map<string, X509Certificate>> {
+		const commonArgs = ['-noprompt', '-keystore', path, '-storetype', 'jks', '-storepass', password];
+		const commonOpts: child_process.SpawnSyncOptionsWithStringEncoding = {
+			encoding: 'utf8',
+			shell: false,
+			windowsHide: true,
+		};
+		// Caution: fragile; tested with JDK 17's keytool
+		const list = child_process.spawnSync('keytool', commonArgs.concat(['-list']), commonOpts).stdout;
+		const aliases = list.split('\n')
+			.filter(l => l.indexOf('trustedCertEntry') >= 0)
+			.map(l => l.substring(0, l.indexOf(',')));
+		// FIXME This fork/join is the slow part; should probably bring my own .class file.
+		const awaiting: Promise<[string, string]>[] = aliases.map(alias => new Promise((resolve, reject) => {
+			const spawned = child_process.spawnSync('keytool', commonArgs.concat([
+				'-exportcert', '-rfc', '-alias', alias
+			]), commonOpts);
+			if (spawned.error) {
+				reject(spawned.error);
+			} else {
+				resolve([alias, spawned.stdout]);
+			}
+		}));
+		const x509s = new Map();
+		for (const promise of awaiting) {
+			const [alias, pem] = await promise;
+			// Assumption: one cert per JKS alias.
+			const x509 = new X509Certificate(pem);
+			x509s.set(alias, x509);
 		}
 		return x509s;
 	}
