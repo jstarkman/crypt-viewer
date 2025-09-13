@@ -76,14 +76,14 @@
 					case 'load':
 						const x509summaries = message.x509summaries;
 						updateContent(x509summaries);
-						// vscode.setState({ x509summaries });
+						vscode.setState({ x509summaries });
 						return;
 				}
 			});
-			// const state = vscode.getState();
-			// if (state) {
-			// 	updateContent(state.x509summaries);
-			// }
+			const state = vscode.getState();
+			if (state) {
+				updateContent(state.x509summaries);
+			}
 		}());
 	</script>
 </body>
