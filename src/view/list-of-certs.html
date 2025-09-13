@@ -7,13 +7,15 @@
 		table#cert-summaries {
 			width: 100%;
 		}
+
+		.hidden {
+			display: none;
+		}
 	</style>
 </head>
 
 <body>
-	<div id="error" style="display: none;">
-		Failed to parse alleged certificate.
-	</div>
+	<div id="error" class="hidden"></div>
 	<div class="list-of-certs">
 		<table id="cert-summaries">
 			<thead>
@@ -36,9 +38,10 @@
 			const vscode = acquireVsCodeApi();
 
 			const tableSummaries = document.querySelector('table#cert-summaries');
-			// const divError = document.querySelector('div#error');
+			const divError = document.querySelector('div#error');
 
 			function updateContent(x509summaries) {
+				divError.classList.add('hidden');
 				// FIXME handle errors, etc.
 				const tbody = tableSummaries.querySelector('tbody');
 				tbody.innerHTML = '';
@@ -69,11 +72,21 @@
 					}
 					tbody.appendChild(tr);
 				}
+				tableSummaries.classList.remove('hidden');
+			}
+
+			function showError(msg) {
+				tableSummaries.classList.add('hidden');
+				divError.innerHTML = msg;
+				divError.classList.remove('hidden');
 			}
 
 			window.addEventListener('message', event => {
 				const message = event.data;
 				switch (message.type) {
+					case 'error':
+						showError(message.message);
+						return;
 					case 'load':
 						const x509summaries = message.x509summaries;
 						updateContent(x509summaries);

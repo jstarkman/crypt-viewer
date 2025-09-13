@@ -52,10 +52,17 @@ export class ListOfCertsEditorProvider implements vscode.CustomReadonlyEditorPro
 					break;
 			}
 		});
-		webviewPanel.webview.postMessage({
-			type: 'load',
-			x509summaries: Array.from(document.summaries.entries()),
-		});
+		if (document.error) {
+			webviewPanel.webview.postMessage({
+				type: 'error',
+				message: document.error,
+			});
+		} else {
+			webviewPanel.webview.postMessage({
+				type: 'load',
+				x509summaries: Array.from(document.summaries.entries()),
+			});
+		}
 	}
 
 	pathUnderSrc(...pathSegments: string[]): string {
@@ -72,12 +79,15 @@ export class ListOfCertsDocument implements vscode.CustomDocument {
 		readonly uri: vscode.Uri,
 		readonly x509s: Map<string, X509Certificate>,
 		readonly summaries: Map<string, CertSummary>,
+		readonly error: string | undefined,
 	) { }
 
 	static async new(uri: vscode.Uri, provider: ListOfCertsEditorProvider): Promise<ListOfCertsDocument> {
 		// FIXME Handle errors
-		let x509s;
-		switch (this.fileExtension(uri.path)) {
+		let x509s = new Map();
+		let error = undefined;
+		const ext = this.fileExtension(uri.path);
+		switch (ext) {
 			case 'cer':
 			case 'crt':
 			case 'pem':
@@ -88,24 +98,28 @@ export class ListOfCertsDocument implements vscode.CustomDocument {
 			case 'jks':
 			case 'keystore':
 			case 'truststore':
-				const jvmDefaultPassword = 'changeit';
+				const jdkDefaultPassword = 'changeit';
 				const password = (await vscode.window.showInputBox({
 					password: true,
-					placeHolder: jvmDefaultPassword,
-					prompt: "Used for keytool's -storepass argument",
+					placeHolder: jdkDefaultPassword,
+					prompt: 'Do not escape any characters; this is not a shell.',
 					title: 'Password for Java keystore at ' + uri.path,
-				})) || jvmDefaultPassword;
-				x509s = await ListOfCertsDocument.certsFromJKS(provider.pathUnderSrc(''), uri.path, password);
+				})) || jdkDefaultPassword;
+				try {
+					x509s = await ListOfCertsDocument.certsFromJKS(provider.pathUnderSrc(''), uri.path, password);
+				} catch (e) {
+					error = '' + e;
+				}
 				break;
 			default:
 				// Should not happen since URIs should match contribution points in package.json
-				throw new Error("Unsupported file extension");
+				error = 'Unsupported file extension ' + ext;
 		}
 		const summaries = new Map();
 		for (const [alias, x509] of x509s.entries()) {
 			summaries.set(alias, new CertSummary(x509));
 		}
-		const doc = new ListOfCertsDocument(uri, x509s, summaries);
+		const doc = new ListOfCertsDocument(uri, x509s, summaries, error);
 		return doc;
 	}
 
@@ -151,16 +165,19 @@ export class ListOfCertsDocument implements vscode.CustomDocument {
 	 */
 	private static async certsFromJKS(pathClassParent: string, path: string, password: string): Promise<Map<string, X509Certificate>> {
 		const ndjson: string = await new Promise((resolve, reject) => {
-			const spawned = child_process.spawnSync('java', ['DumpJKS', path, password], {
+			const spawned = child_process.spawnSync('java', ['DumpJKS', path], {
 				cwd: pathClassParent,
 				encoding: 'utf8', // not all aliases use ASCII
+				input: password + '\n',
 				shell: false,
 				windowsHide: true,
 			});
-			if (spawned.error) {
-				reject(spawned.error);
-			} else {
+			if (spawned.status == 0) {
 				resolve(spawned.stdout);
+			} else {
+				console.error('Failed to parse JKS file at', path, 'stderr:\n', spawned.stderr);
+				const i = spawned.stderr.indexOf('\n');
+				reject(spawned.stderr.substring(0, i));
 			}
 		});
 		const x509s = new Map();
