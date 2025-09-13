@@ -59,6 +59,7 @@
 					{
 						const td = document.createElement('td');
 						const b = document.createElement('button');
+						b.textContent = '📄'
 						b.className = 'full-view';
 						b.addEventListener('click', () => {
 							vscode.postMessage({ type: 'full-view', alias: alias });

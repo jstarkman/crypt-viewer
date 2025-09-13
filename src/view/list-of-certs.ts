@@ -41,6 +41,17 @@ export class ListOfCertsEditorProvider implements vscode.CustomReadonlyEditorPro
 		const htmlURI = vscode.Uri.joinPath(this._context.extensionUri, 'src/view/list-of-certs.html');
 		const htmlBytes = await vscode.workspace.fs.readFile(htmlURI);
 		webviewPanel.webview.html = Buffer.from(htmlBytes).toString('utf8');
+		webviewPanel.webview.onDidReceiveMessage(event => {
+			switch (event.type) {
+				case 'full-view':
+					const alias = event.alias;
+					const x509 = document.x509s.get(alias);
+					console.log("FIXME open new view for cert with alias", alias, "i.e.,", x509?.subject);
+					break;
+				default:
+					break;
+			}
+		});
 		webviewPanel.webview.postMessage({
 			type: 'load',
 			x509summaries: Array.from(document.summaries.entries()),
