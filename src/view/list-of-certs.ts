@@ -27,7 +27,7 @@ export class ListOfCertsEditorProvider implements vscode.CustomReadonlyEditorPro
 		_openContext: vscode.CustomDocumentOpenContext,
 		_token: vscode.CancellationToken,
 	): Promise<vscode.CustomDocument> {
-		return ListOfCertsDocument.new(uri);
+		return ListOfCertsDocument.new(uri, this);
 	}
 
 	async resolveCustomEditor(
@@ -38,7 +38,7 @@ export class ListOfCertsEditorProvider implements vscode.CustomReadonlyEditorPro
 		webviewPanel.webview.options = {
 			enableScripts: true,
 		};
-		const htmlURI = vscode.Uri.joinPath(this._context.extensionUri, 'src/view/list-of-certs.html');
+		const htmlURI = this.uriUnderSrc('view', 'list-of-certs.html');
 		const htmlBytes = await vscode.workspace.fs.readFile(htmlURI);
 		webviewPanel.webview.html = Buffer.from(htmlBytes).toString('utf8');
 		webviewPanel.webview.onDidReceiveMessage(event => {
@@ -57,6 +57,14 @@ export class ListOfCertsEditorProvider implements vscode.CustomReadonlyEditorPro
 			x509summaries: Array.from(document.summaries.entries()),
 		});
 	}
+
+	pathUnderSrc(...pathSegments: string[]): string {
+		return this._context.extensionPath + '/src/' + pathSegments.join('/');
+	}
+
+	uriUnderSrc(...pathSegments: string[]): vscode.Uri {
+		return vscode.Uri.joinPath(this._context.extensionUri, 'src', ...pathSegments);
+	}
 }
 
 export class ListOfCertsDocument implements vscode.CustomDocument {
@@ -66,7 +74,7 @@ export class ListOfCertsDocument implements vscode.CustomDocument {
 		readonly summaries: Map<string, CertSummary>,
 	) { }
 
-	static async new(uri: vscode.Uri): Promise<ListOfCertsDocument> {
+	static async new(uri: vscode.Uri, provider: ListOfCertsEditorProvider): Promise<ListOfCertsDocument> {
 		// FIXME Handle errors
 		let x509s;
 		switch (this.fileExtension(uri.path)) {
@@ -87,7 +95,7 @@ export class ListOfCertsDocument implements vscode.CustomDocument {
 					prompt: "Used for keytool's -storepass argument",
 					title: 'Password for Java keystore at ' + uri.path,
 				})) || jvmDefaultPassword;
-				x509s = await ListOfCertsDocument.certsFromJKS(uri.path, password);
+				x509s = await ListOfCertsDocument.certsFromJKS(provider.pathUnderSrc(''), uri.path, password);
 				break;
 			default:
 				// Should not happen since URIs should match contribution points in package.json
@@ -139,35 +147,25 @@ export class ListOfCertsDocument implements vscode.CustomDocument {
 
 	/**
 	 * JKS == Java KeyStore, such as the JVM's `cacerts` truststore.
-	 * This spawns a process for each cert in the file, so it is very slow.
+	 * This assumes that Java 1.8 or higher is on the system PATH.
 	 */
-	private static async certsFromJKS(path: string, password: string): Promise<Map<string, X509Certificate>> {
-		const commonArgs = ['-noprompt', '-keystore', path, '-storetype', 'jks', '-storepass', password];
-		const commonOpts: child_process.SpawnSyncOptionsWithStringEncoding = {
-			encoding: 'utf8',
-			shell: false,
-			windowsHide: true,
-		};
-		// Caution: fragile; tested with JDK 17's keytool
-		const list = child_process.spawnSync('keytool', commonArgs.concat(['-list']), commonOpts).stdout;
-		const aliases = list.split('\n')
-			.filter(l => l.indexOf('trustedCertEntry') >= 0)
-			.map(l => l.substring(0, l.indexOf(',')));
-		// FIXME This fork/join is the slow part; should probably bring my own .class file.
-		const awaiting: Promise<[string, string]>[] = aliases.map(alias => new Promise((resolve, reject) => {
-			const spawned = child_process.spawnSync('keytool', commonArgs.concat([
-				'-exportcert', '-rfc', '-alias', alias
-			]), commonOpts);
+	private static async certsFromJKS(pathClassParent: string, path: string, password: string): Promise<Map<string, X509Certificate>> {
+		const ndjson: string = await new Promise((resolve, reject) => {
+			const spawned = child_process.spawnSync('java', ['DumpJKS', path, password], {
+				cwd: pathClassParent,
+				encoding: 'utf8', // not all aliases use ASCII
+				shell: false,
+				windowsHide: true,
+			});
 			if (spawned.error) {
 				reject(spawned.error);
 			} else {
-				resolve([alias, spawned.stdout]);
+				resolve(spawned.stdout);
 			}
-		}));
+		});
 		const x509s = new Map();
-		for (const promise of awaiting) {
-			const [alias, pem] = await promise;
-			// Assumption: one cert per JKS alias.
+		for (const json of ndjson.split('\n').filter(l => l.length > 0)) {
+			const { alias, pem } = JSON.parse(json);
 			const x509 = new X509Certificate(pem);
 			x509s.set(alias, x509);
 		}
