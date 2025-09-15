@@ -3,6 +3,7 @@
   "displayName": "crypt-viewer",
   "description": "desc",
   "version": "0.0.1",
+  "repository": "https://github.com/jstarkman/crypt-viewer/",
   "engines": {
     "vscode": "^1.103.0"
   },
